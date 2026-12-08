@@ -11,7 +11,7 @@ public class Game
 	public void Run()
 	{
 		_renderer = new Renderer();
-		_renderer.Init(1200, 900, "Autonomous Car RL - Modular Sandbox");
+		_renderer.Init(2000, 1500, "Autonomous Car RL - Modular Sandbox");
 
 		_track = new Track();
 		_track.LoadDefaultTrack();

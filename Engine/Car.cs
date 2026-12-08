@@ -18,26 +18,33 @@ public class Car
 
 
 	// vehicle config
-	private const float CenterOfMassHeight = 0.5f;
+	private const float CenterOfMassHeight = 0.55f;
 	private const float DistanceCOMToFrontAxle = 1.25f;
 	private const float DistanceCOMToRearAxle = 1.25f;
-	private const float Width = 1f;
-	private const float Length = 2.5f;
-	private const float MaxSteeringAngle = 1.5f;    // ~34 degrees
-	private const float SteeringRate = 4.0f;
-	private const float MaxAcceleration = 6.0f;
-	private const float MaxDeceleration = 12.0f;
-	private const float RollingResistance = 0.5f;
-	private const float AerodynamicDrag = 0.02f;
-	private const float Mass = 0.5f;	
-	private const float MomentOfInertia = 1500f;
+	private const float Width = 1.80f;
+	private const float Length = 4.20f;
+
+	private const float MaxSteeringAngle = 0.593f;
+	private const float SteeringRate = 3.5f;
+
+	private const float MaxAcceleration = 5.5f;
+	private const float MaxDeceleration = 10.0f;
+
+	private const float RollingResistance = 0.15f;
+	private const float AerodynamicDrag = 0.0025f;
+
+	private const float Mass = 1200f;	
+	private const float MomentOfInertia = 1600f;
 
 	// tire and grip
-	private const float BaseMaxFrontGrip = 600f;
-	private const float BaseMaxRearGrip = 500f;
+	private const float BaseMaxFrontGrip = 5200f;
+	private const float BaseMaxRearGrip = 4600f;
+	private const float MinimumLoad = 1000f;
 
 	public void UpdatePhysics(float throttleInput, float brakeInput, float steeringInput, float dt)
 	{
+		if (dt <= 0f) 
+			return;
 
 		// POSITION
 
@@ -48,14 +55,17 @@ public class Car
 
 		if (brakeInput > 0f)
 		{
-			acceleration -= Math.Sign(ForwardVelocity) * brakeInput * MaxDeceleration;
+			if (Math.Abs(ForwardVelocity) > 0.05f)
+				acceleration -= Math.Sign(ForwardVelocity) * brakeInput * MaxDeceleration;
+			else
+				ForwardVelocity = 0f;
 		}
-		else
+		else if (Math.Abs(ForwardVelocity) > 0.05f)
 		{
 			acceleration -= Math.Sign(ForwardVelocity) * RollingResistance;
 		}
 
-		float drag = AerodynamicDrag * ForwardVelocity * Math.Abs(ForwardVelocity);
+		float drag = AerodynamicDrag * ForwardVelocity * MathF.Abs(ForwardVelocity);
 		acceleration -= drag;
 
 		float longitudinalAcceleration = acceleration;
@@ -64,8 +74,6 @@ public class Car
 
 		if (throttleInput == 0f && brakeInput == 0f && Math.Abs(ForwardVelocity) < 0.05f)
 			ForwardVelocity = 0f;
-
-
 
 
 		// ORIENTATION
@@ -83,14 +91,16 @@ public class Car
 		float wheelBase = DistanceCOMToFrontAxle + DistanceCOMToRearAxle;
 
 		// WEIGHT TRANSFER
+
+		float totalWeight = Mass * GravitationalPull;
 		
-		float staticFrontLoad = Mass * GravitationalPull * (DistanceCOMToRearAxle / wheelBase);
-		float staticRearLoad = Mass * GravitationalPull * (DistanceCOMToFrontAxle / wheelBase);
+		float staticFrontLoad = totalWeight * (DistanceCOMToRearAxle / wheelBase);
+		float staticRearLoad = totalWeight * (DistanceCOMToFrontAxle / wheelBase);
 
 		float weightTransfer = (longitudinalAcceleration * Mass * CenterOfMassHeight) / wheelBase;
 
-		float frontLoad = Math.Clamp(staticFrontLoad - weightTransfer, 500f, float.MaxValue);
-		float rearLoad = Math.Clamp(staticRearLoad + weightTransfer, 500f, float.MaxValue);
+		float frontLoad = Math.Clamp(staticFrontLoad - weightTransfer, MinimumLoad, float.MaxValue);
+		float rearLoad = Math.Clamp(staticRearLoad + weightTransfer, MinimumLoad, float.MaxValue);
 
 		float maxFrontGrip = BaseMaxFrontGrip * (frontLoad / staticFrontLoad);
 		float maxRearGrip = BaseMaxRearGrip * (rearLoad / staticRearLoad);
@@ -109,15 +119,21 @@ public class Car
 		float frontLateralForce = Math.Clamp(frontForceDemand, -maxFrontGrip, maxFrontGrip);
 		float rearLateralForce = Math.Clamp(rearForceDemand, -maxRearGrip, maxRearGrip);
 
+		// ANGULAR VELOCITY
+
 		float torque = (frontLateralForce * DistanceCOMToFrontAxle) - (rearLateralForce * DistanceCOMToRearAxle);
 		float angularAcceleration = torque / MomentOfInertia;
 		AngularVelocity += angularAcceleration * dt;
+
+		// LATERAL VELOCITY
 
 		float totalLateralForce = frontLateralForce + rearLateralForce;
 		float lateralAcceleration = totalLateralForce / Mass;
 		LateralVelocity += lateralAcceleration * dt;
 
 		LateralVelocity *= 0.98f;
+
+		// WORLD MOVEMENT
 
 		Vector2 forwardDirection = new Vector2(MathF.Cos(Orientation), MathF.Sin(Orientation));
 		Vector2 rightDirection = new Vector2(-MathF.Sin(Orientation), MathF.Cos(Orientation));
@@ -129,10 +145,29 @@ public class Car
 		Position += totalVelocity * dt;
 
 		DebugData = @"
-			Position: " + Position.ToString("n1") + @"
-			Orientation: " + Orientation.ToString("n1") + @"
+			Position: " + Position.ToString("n1") +
+			"\n" + @"
 			LateralVelocity: " + LateralVelocity.ToString("n1") + @"
 			ForwardVelocity: " + ForwardVelocity.ToString("n1") + @"
-			AngularVelocity: " + AngularVelocity.ToString("n1");
+			AngularVelocity: " + AngularVelocity.ToString("n1") + @"
+			Orientation: " + Orientation.ToString("n1") + @"
+			SteeringInput: " + steeringInput.ToString("n1") + @"
+			CurrentSteeringAngle: " + CurrentSteeringAngle.ToString("n1") +
+			"\n" + @"
+			longitudinalAcceleration: " + longitudinalAcceleration.ToString("n1") +
+			"\n" + @"
+			frontLoad: " + frontLoad.ToString("n1") + @"
+			maxFrontGrip: " + maxFrontGrip.ToString("n1") +
+			"\n" + @"
+			rearLoad: " + rearLoad.ToString("n1") + @"
+			maxRearGrip: " + maxRearGrip.ToString("n1") +
+			"\n" + @"
+			frontForceDemand: " + frontForceDemand.ToString("n1") + @"
+			frontLateralForce: " + frontLateralForce.ToString("n1") + @"
+			rearForceDemand: " + rearForceDemand.ToString("n1") + @"
+			rearLateralForce: " + rearLateralForce.ToString("n1") +
+			"\n" + @"
+			torque: " + torque.ToString("n1") + @"
+			angularAcceleration: " + angularAcceleration.ToString("n1");
 	}
 }
