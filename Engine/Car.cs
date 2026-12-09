@@ -13,12 +13,13 @@ public class Car
 	public float LateralVelocity { get; set; }
 	public float AngularVelocity { get; set; }
 	public float CurrentSteeringAngle { get; set; }
-	public bool IsDrifting { get; set; } = false;
+	public bool IsRearSliding { get; set; } = false;
+	public bool IsFrontSliding { get; set; } = false;
 	public string DebugData { get; set; } = "";
 
 
 	// vehicle config
-	private const float CenterOfMassHeight = 0.55f;
+	private const float CenterOfMassHeight = 0.45f;
 	private const float DistanceCOMToFrontAxle = 1.25f;
 	private const float DistanceCOMToRearAxle = 1.25f;
 	private const float Width = 1.80f;
@@ -30,16 +31,19 @@ public class Car
 	private const float MaxAcceleration = 5.5f;
 	private const float MaxDeceleration = 10.0f;
 
-	private const float RollingResistance = 0.15f;
+	private const float RollingResistance = 0.03f;
 	private const float AerodynamicDrag = 0.0025f;
 
 	private const float Mass = 1200f;	
-	private const float MomentOfInertia = 1600f;
+	private const float MomentOfInertia = 2600f;
 
 	// tire and grip
 	private const float BaseMaxFrontGrip = 5200f;
 	private const float BaseMaxRearGrip = 4600f;
 	private const float MinimumLoad = 1000f;
+
+	private const float FrontCorneringStiffness = 100000f;
+	private const float RearCorneringStiffness = 80000f;
 
 	public void UpdatePhysics(float throttleInput, float brakeInput, float steeringInput, float dt)
 	{
@@ -113,8 +117,19 @@ public class Car
 		float frontMassShare = Mass * (DistanceCOMToRearAxle / wheelBase);
 		float rearMassShare = Mass * (DistanceCOMToFrontAxle / wheelBase);
 
-		float frontForceDemand = -frontSlipVelocity * frontMassShare / dt;
-		float rearForceDemand = -rearSlipVelocity * rearMassShare / dt;
+		// Calculate slip angles
+		float frontForwardSpeed = ForwardVelocity;
+		float frontSlipAngle = MathF.Abs(frontForwardSpeed) > 0.5f
+			? MathF.Atan2(frontSlipVelocity, frontForwardSpeed)
+			: 0f;
+
+		float rearForwardSpeed = ForwardVelocity;
+		float rearSlipAngle = MathF.Abs(rearForwardSpeed) > 0.5f
+			? MathF.Atan2(rearSlipVelocity, rearForwardSpeed)
+			: 0f;
+
+		float frontForceDemand = -frontSlipAngle * FrontCorneringStiffness;
+		float rearForceDemand = -rearSlipAngle * RearCorneringStiffness;
 
 		float frontLateralForce = Math.Clamp(frontForceDemand, -maxFrontGrip, maxFrontGrip);
 		float rearLateralForce = Math.Clamp(rearForceDemand, -maxRearGrip, maxRearGrip);
@@ -131,7 +146,7 @@ public class Car
 		float lateralAcceleration = totalLateralForce / Mass;
 		LateralVelocity += lateralAcceleration * dt;
 
-		LateralVelocity *= 0.98f;
+		//LateralVelocity *= 0.98f;
 
 		// WORLD MOVEMENT
 
@@ -143,6 +158,44 @@ public class Car
 		Orientation += AngularVelocity * dt;
 
 		Position += totalVelocity * dt;
+
+		// DEBUG
+
+		float speed = MathF.Sqrt((ForwardVelocity * ForwardVelocity) + (LateralVelocity * LateralVelocity));
+
+		const float minSlideSpeed = 4.0f;       // m/s (~14.4 km/h) minimum speed to evaluate sliding
+		const float enterSlideAngle = 0.25f;    // rad (~14.3 deg)
+		const float exitSlideAngle = 0.15f;     // rad (~8.6 deg) hysteresis
+
+		if (speed < minSlideSpeed)
+		{
+			IsFrontSliding = false;
+			IsRearSliding = false;
+		}
+		else
+		{
+			// Front axle hysteresis
+			if (IsFrontSliding)
+			{
+				if (frontSlipAngle < exitSlideAngle)
+					IsFrontSliding = false;
+			}
+			else if (MathF.Abs(frontSlipAngle) > enterSlideAngle)
+			{
+				IsFrontSliding = true;
+			}
+
+			// Rear axle hysteresis
+			if (IsRearSliding)
+			{
+				if (rearSlipAngle < exitSlideAngle)
+					IsRearSliding = false;
+			}
+			else if (MathF.Abs(rearSlipAngle) > enterSlideAngle)
+			{
+				IsRearSliding = true;
+			}
+		}
 
 		DebugData = @"
 			Position: " + Position.ToString("n1") +

@@ -55,19 +55,71 @@ public class Renderer
 
 	public void DrawCar(Car car)
 	{
-		Vector2 screenPosition = car.Position * GameConfig.PixelsPerMeter;
+		float ppm = GameConfig.PixelsPerMeter;
+		Vector2 screenPosition = car.Position * ppm;
+		float orientationDeg = car.Orientation * (180.0f / (float)Math.PI);
+
+		float bodyLengthPx = 4.2f * ppm;
+		float bodyWidthPx = 1.8f * ppm;
+		Vector2 bodyOrigin = new Vector2(bodyLengthPx * 0.5f, bodyWidthPx * 0.5f);
 
 		Raylib.DrawRectanglePro(
-			new Rectangle(screenPosition.X, screenPosition.Y, 4.2f * GameConfig.PixelsPerMeter, 1.8f * GameConfig.PixelsPerMeter),
-			new Vector2(20.0f, 10.0f),
-			car.Orientation * (180.0f / (float)Math.PI),
-			(car.IsDrifting ? Color.Red : Color.Lime)
+			new Rectangle(screenPosition.X, screenPosition.Y, bodyLengthPx, bodyWidthPx),
+			bodyOrigin,
+			orientationDeg,
+			(car.IsFrontSliding && car.IsRearSliding ? Color.Red : Color.Lime)
 		);
 
+		float wheelLengthPx = 0.65f * ppm;
+		float wheelWidthPx = 0.28f * ppm;
+		Vector2 wheelOrigin = new Vector2(wheelLengthPx * 0.5f, wheelWidthPx * 0.5f);
+
+		float frontAxleX = 1.25f;   // DistanceCOMToFrontAxle
+		float rearAxleX = -1.25f;   // -DistanceCOMToRearAxle
+		float trackHalfY = 0.85f;
+
+		Vector2[] wheelLocalOffsets =
+		{
+			new Vector2(frontAxleX, -trackHalfY), // Front-Left
+			new Vector2(frontAxleX,  trackHalfY), // Front-Right
+			new Vector2(rearAxleX,  -trackHalfY), // Rear-Left
+			new Vector2(rearAxleX,   trackHalfY), // Rear-Right
+		};
+
+		float cosO = (float)Math.Cos(car.Orientation);
+		float sinO = (float)Math.Sin(car.Orientation);
+		float steerDeg = car.CurrentSteeringAngle * (180.0f / (float)Math.PI);
+
 		Vector2 orientationVector = new Vector2(
-			(float)Math.Cos(car.Orientation) * 20.0f,
-			(float)Math.Sin(car.Orientation) * 20.0f
+			cosO * 20.0f,
+			sinO * 20.0f
 		);
+
+		for (int i = 0; i < wheelLocalOffsets.Length; i++)
+		{
+			bool isFrontWheel = i < 2;
+			Vector2 local = wheelLocalOffsets[i];
+
+			// Rotate local axle offset by car orientation into world space, then scale to pixels
+			Vector2 worldOffset = new Vector2(
+				(local.X * cosO) - (local.Y * sinO),
+				(local.X * sinO) + (local.Y * cosO)
+			);
+			Vector2 wheelScreenPos = screenPosition + (worldOffset * ppm);
+
+			// Only front wheels steer; rear wheels stay aligned with car body
+			float wheelAngleDeg = isFrontWheel ? (orientationDeg + steerDeg) : orientationDeg;
+			Color wheelColor = isFrontWheel
+				? (car.IsFrontSliding ? Color.Red : Color.Black)
+				: (car.IsRearSliding ? Color.Red : Color.Black);
+
+			Raylib.DrawRectanglePro(
+				new Rectangle(wheelScreenPos.X, wheelScreenPos.Y, wheelLengthPx, wheelWidthPx),
+				wheelOrigin,
+				wheelAngleDeg,
+				wheelColor
+			);
+		}
 
 		// debug
 
